@@ -120,20 +120,34 @@ Library::Library(
     }
 
 #ifdef __ENGINEPRIME__
-    connect(m_pCrateFeature,
-            &CrateFeature::exportAllCrates,
-            this,
-            &Library::exportLibrary, // signal-to-signal
-            Qt::DirectConnection);
-    connect(m_pCrateFeature,
-            &CrateFeature::exportCrate,
-            this,
-            &Library::exportCrate, // signal-to-signal
-            Qt::DirectConnection);
+    if (m_pCrateFeature) {
+        connect(m_pCrateFeature,
+                &CrateFeature::exportAllCrates,
+                this,
+                &Library::exportLibrary, // signal-to-signal
+                Qt::DirectConnection);
+        connect(m_pCrateFeature,
+                &CrateFeature::exportCrate,
+                this,
+                &Library::exportCrate, // signal-to-signal
+                Qt::DirectConnection);
+    }
 #endif
     if (m_pConfig->getValue(ConfigKey("[Library]", "GroupedCratesEnabled"), true)) {
         m_pGroupedCratesFeature = new GroupedCratesFeature(this, m_pConfig);
         addFeature(m_pGroupedCratesFeature);
+#ifdef __ENGINEPRIME__
+        connect(m_pGroupedCratesFeature,
+                &GroupedCratesFeature::exportAllCrates,
+                this,
+                &Library::exportLibrary, // signal-to-signal
+                Qt::DirectConnection);
+        connect(m_pGroupedCratesFeature,
+                &GroupedCratesFeature::exportCrate,
+                this,
+                &Library::exportCrate, // signal-to-signal
+                Qt::DirectConnection);
+#endif
     }
 
     m_pBrowseFeature = new BrowseFeature(
@@ -161,14 +175,20 @@ Library::Library(
             &PlaylistFeature::analyzeTracks,
             m_pAnalysisFeature,
             &AnalysisFeature::analyzeTracks);
-    connect(m_pCrateFeature,
-            &CrateFeature::analyzeTracks,
-            m_pAnalysisFeature,
-            &AnalysisFeature::analyzeTracks);
-    connect(m_pGroupedCratesFeature,
-            &GroupedCratesFeature::analyzeTracks,
-            m_pAnalysisFeature,
-            &AnalysisFeature::analyzeTracks);
+    // Either crate feature may be absent: "Replace" mode drops CrateFeature,
+    // and disabling grouped crates drops GroupedCratesFeature.
+    if (m_pCrateFeature) {
+        connect(m_pCrateFeature,
+                &CrateFeature::analyzeTracks,
+                m_pAnalysisFeature,
+                &AnalysisFeature::analyzeTracks);
+    }
+    if (m_pGroupedCratesFeature) {
+        connect(m_pGroupedCratesFeature,
+                &GroupedCratesFeature::analyzeTracks,
+                m_pAnalysisFeature,
+                &AnalysisFeature::analyzeTracks);
+    }
     connect(this,
             &Library::analyzeTracks,
             m_pAnalysisFeature,
@@ -596,7 +616,11 @@ void Library::slotCreatePlaylist() {
 }
 
 void Library::slotCreateCrate() {
-    m_pCrateFeature->slotCreateCrate();
+    if (m_pCrateFeature) {
+        m_pCrateFeature->slotCreateCrate();
+    } else if (m_pGroupedCratesFeature) {
+        m_pGroupedCratesFeature->slotCreateCrate();
+    }
 }
 
 void Library::onSkinLoadFinished() {
