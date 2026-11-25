@@ -1,8 +1,10 @@
 #include "library/trackset/crate/cratetablemodel.h"
 
+#include <QCryptographicHash>
 #include <QtDebug>
 
 #include "library/dao/trackschema.h"
+#include "library/queryutil.h"
 #include "library/trackcollection.h"
 #include "library/trackcollectionmanager.h"
 #include "library/trackset/crate/crate.h"
@@ -219,9 +221,19 @@ void CrateTableModel::selectCrateGroup(const QString& groupName) {
                     "tracks in groups starting with:"
                  << groupName;
     }
-    const QString& checkStamp = QDateTime::currentDateTime().toString("hhmmss");
-
-    const QString& tableName = QStringLiteral("crate_%1").arg(checkStamp);
+    // One view per group path. A timestamp name collided whenever two groups
+    // were selected within the same second, and IF NOT EXISTS then reused the
+    // first group's view for the second group.
+    const QString tableName = QStringLiteral("crate_group_%1")
+                                      .arg(QString::fromLatin1(
+                                              QCryptographicHash::hash(groupName.toUtf8(),
+                                                      QCryptographicHash::Sha1)
+                                                      .toHex()
+                                                      .left(16)));
+    // The group path comes from crate names, so it must be escaped as an SQL
+    // literal. Match it as a plain prefix with instr() rather than LIKE, so
+    // '%' and '_' in crate names are not treated as wildcards.
+    const QString escapedGroupName = FieldEscaper(m_database).escapeString(groupName);
 
     QStringList columns;
     columns << LIBRARYTABLE_ID
@@ -234,12 +246,12 @@ void CrateTableModel::selectCrateGroup(const QString& groupName) {
                     "WHERE library.id IN(SELECT crate_tracks.track_id from "
                     "crate_tracks "
                     "WHERE crate_tracks.crate_id IN(SELECT crates.id from "
-                    "crates WHERE crates.name LIKE '%4%')) "
+                    "crates WHERE instr(crates.name, %4) = 1)) "
                     "AND %5=0")
                     .arg(tableName,
                             columns.join(","),
                             LIBRARY_TABLE,
-                            groupName,
+                            escapedGroupName,
                             LIBRARYTABLE_MIXXXDELETED);
 
     if (sDebug) {
