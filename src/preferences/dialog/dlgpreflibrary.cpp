@@ -270,6 +270,7 @@ void DlgPrefLibrary::slotResetToDefaults() {
 
     checkBox_grouped_crates_enable->setChecked(false);
     checkBox_grouped_crates_replace->setChecked(false);
+    checkBox_grouped_crates_groups_first->setChecked(false);
 }
 
 void DlgPrefLibrary::slotUpdate() {
@@ -343,6 +344,8 @@ void DlgPrefLibrary::slotUpdate() {
             ConfigKey("[Library]", "GroupedCratesEnabled"), true));
     checkBox_grouped_crates_replace->setChecked(m_pConfig->getValue(
             ConfigKey("[Library]", "GroupedCratesReplace"), true));
+    checkBox_grouped_crates_groups_first->setChecked(m_pConfig->getValue(
+            ConfigKey("[Library]", "GroupedCratesGroupsFirst"), false));
     int GroupedCratesLength = m_pConfig->getValue<int>(
             ConfigKey("[Library]", "GroupedCratesLength"));
 
@@ -620,6 +623,8 @@ void DlgPrefLibrary::slotApply() {
             ConfigValue((int)checkBox_grouped_crates_enable->isChecked()));
     m_pConfig->set(ConfigKey("[Library]", "GroupedCratesReplace"),
             ConfigValue((int)checkBox_grouped_crates_replace->isChecked()));
+    m_pConfig->set(ConfigKey("[Library]", "GroupedCratesGroupsFirst"),
+            ConfigValue((int)checkBox_grouped_crates_groups_first->isChecked()));
 
     if (radioButton_grouped_crates_fixed_length->isChecked()) {
         m_pConfig->set(ConfigKey("[Library]", "GroupedCratesLength"),

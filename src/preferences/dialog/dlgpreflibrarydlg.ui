@@ -405,7 +405,7 @@
      <property name="minimumSize">
       <size>
        <width>0</width>
-       <height>140</height>
+       <height>160</height>
       </size>
      </property>
      <property name="title">
@@ -496,6 +496,19 @@
       </property>
       <property name="text">
        <string>Use Grouped Crates instead of Crates</string>
+      </property>
+     </widget>
+     <widget class="QCheckBox" name="checkBox_grouped_crates_groups_first">
+      <property name="geometry">
+       <rect>
+        <x>10</x>
+        <y>130</y>
+        <width>400</width>
+        <height>20</height>
+       </rect>
+      </property>
+      <property name="text">
+       <string>List groups before crates at every level</string>
       </property>
      </widget>
      <widget class="QLabel" name="label_grouped_crates_restart_remark">

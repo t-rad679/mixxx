@@ -1103,6 +1103,37 @@ QModelIndex GroupedCratesFeature::rebuildChildModel(CrateId selectedCrateId) {
                 qDebug() << "Group:" << it.key() << "-> Crates:" << it.value().size();
             }
         }
+        // When set, every level lists its subgroups before its crates
+        // (e.g. "Chill" before "Black", "Black/Blue", ... under "World Bass").
+        const bool groupsFirst = m_pConfig->getValue(
+                ConfigKey("[Library]", "GroupedCratesGroupsFirst"), false);
+
+        // Append one crate below pParentItem, labelled relative to currentPath.
+        auto appendCrateItem = [&](const QVariantMap& crateData,
+                                       const QString& currentPath,
+                                       TreeItem* pParentItem) {
+            CrateId crateId(crateData["crate_id"]);
+            CrateSummary crateSummary;
+            if (!m_pTrackCollection->crates().readCrateSummaryById(
+                        crateId, &crateSummary)) {
+                qWarning() << "[GROUPEDCRATESFEATURE] Failed to fetch "
+                              "summary for crate ID:"
+                           << crateId;
+                return;
+            }
+            const QString& displayCrateName =
+                    formatLabel(crateSummary).mid(currentPath.length());
+            TreeItem* pChildItem = pParentItem->appendChild(
+                    displayCrateName.trimmed(), crateId.toVariant());
+            pChildItem->setFullPath(currentPath + delimiter + displayCrateName);
+            updateTreeItemForCrateSummary(pChildItem, crateSummary);
+            if (sDebug) {
+                qDebug() << "[GROUPEDCRATESFEATURE] Added crate to parent:"
+                         << displayCrateName
+                         << "Parent:" << pParentItem->getLabel();
+            }
+        };
+
         // lambda function to build tree
         std::function<void(
                 const QString&, const QList<QVariantMap>&, TreeItem*)>
@@ -1111,6 +1142,11 @@ QModelIndex GroupedCratesFeature::rebuildChildModel(CrateId selectedCrateId) {
                                      const QList<QVariantMap>& crates,
                                      TreeItem* pParentItem) {
             QMap<QString, QList<QVariantMap>> subgroupedCrates;
+            QList<QVariantMap> directCrates;
+            // Crates named exactly like this group (e.g. a "World Bass" crate
+            // next to "World Bass>Black"). They used to be dropped because
+            // their name does not start with "<group><delimiter>".
+            QList<QVariantMap> ownCrates;
 
             for (const QVariantMap& crateData : crates) {
                 const QString& groupName = crateData["group_name"].toString();
@@ -1119,6 +1155,11 @@ QModelIndex GroupedCratesFeature::rebuildChildModel(CrateId selectedCrateId) {
                     qDebug() << "[GROUPEDCRATESFEATURE] Processing crate with "
                                 "groupName:"
                              << groupName << "currentPath:" << currentPath;
+                }
+
+                if (groupName + delimiter == currentPath) {
+                    ownCrates.append(crateData);
+                    continue;
                 }
 
                 if (!groupName.startsWith(currentPath)) {
@@ -1143,87 +1184,110 @@ QModelIndex GroupedCratesFeature::rebuildChildModel(CrateId selectedCrateId) {
                                  << "Remaining path:" << remainingPath;
                     }
                 } else {
-                    CrateId crateId(crateData["crate_id"]);
-                    CrateSummary crateSummary;
-                    if (!m_pTrackCollection->crates().readCrateSummaryById(
-                                crateId, &crateSummary)) {
-                        qWarning() << "[GROUPEDCRATESFEATURE] Failed to fetch "
-                                      "summary for crate ID:"
-                                   << crateId;
-                        continue;
-                    }
-
-                    const QString& displayCrateName =
-                            formatLabel(crateSummary).mid(currentPath.length());
-
-                    TreeItem* pChildItem = pParentItem->appendChild(
-                            displayCrateName.trimmed(), crateId.toVariant());
-                    pChildItem->setFullPath(currentPath + delimiter + displayCrateName);
-                    updateTreeItemForCrateSummary(pChildItem, crateSummary);
-                    if (sDebug) {
-                        qDebug() << "[GROUPEDCRATESFEATURE] Added crate to "
-                                    "parent:"
-                                 << displayCrateName
-                                 << "Parent:" << pParentItem->getLabel();
-                    }
+                    directCrates.append(crateData);
                 }
             }
 
-            for (auto it = subgroupedCrates.constBegin(); it != subgroupedCrates.constEnd(); ++it) {
-                const QString& subgroupName = it.key();
-                const QList<QVariantMap>& subgroupCrates = it.value();
-                if (!subgroupCrates.isEmpty()) {
-                    if (subgroupCrates.size() > 1) {
-                        // subgroup has > 1 crate -> create subgroup
+            // Subgroups with more than one crate become group items; a
+            // subgroup holding a single crate is shown as that crate.
+            auto appendSubgroups = [&](bool multiCrate) {
+                for (auto it = subgroupedCrates.constBegin();
+                        it != subgroupedCrates.constEnd();
+                        ++it) {
+                    const QString& subgroupName = it.key();
+                    const QList<QVariantMap>& subgroupCrates = it.value();
+                    if (subgroupCrates.isEmpty() ||
+                            (subgroupCrates.size() > 1) != multiCrate) {
+                        continue;
+                    }
+                    if (multiCrate) {
                         auto pNewSubgroup = std::make_unique<TreeItem>(
                                 subgroupName, kInvalidCrateId);
                         TreeItem* pSubgroupItem = pNewSubgroup.get();
                         pParentItem->insertChild(pParentItem->childCount(),
                                 std::move(pNewSubgroup));
                         if (sDebug) {
-                            qDebug() << "[GROUPEDCRATESFEATURE] Created subgroup:" << subgroupName
+                            qDebug() << "[GROUPEDCRATESFEATURE] Created subgroup:"
+                                     << subgroupName
                                      << "Parent:" << pParentItem->getLabel();
                         }
-
                         // loop into the subgroup
                         buildTreeStructure(
                                 currentPath + subgroupName + delimiter,
                                 subgroupCrates,
                                 pSubgroupItem);
                     } else {
-                        // only one crate -> directly under the parent, NO subgroup
-                        const QVariantMap& crateData = subgroupCrates.first();
-                        CrateId crateId(crateData["crate_id"]);
-                        CrateSummary crateSummary;
-                        if (!m_pTrackCollection->crates().readCrateSummaryById(
-                                    crateId, &crateSummary)) {
-                            qWarning() << "[GROUPEDCRATESFEATURE] Failed to "
-                                          "fetch summary for crate ID:"
-                                       << crateId;
-                            continue;
-                        }
+                        appendCrateItem(subgroupCrates.first(), currentPath, pParentItem);
+                    }
+                }
+            };
 
-                        const QString& displayCrateName =
-                                formatLabel(crateSummary)
-                                        .mid(currentPath.length());
+            // The group's own crate always comes first, labelled with its own
+            // last path segment (e.g. "World Bass").
+            for (const QVariantMap& crateData : std::as_const(ownCrates)) {
+                CrateId crateId(crateData["crate_id"]);
+                CrateSummary crateSummary;
+                if (!m_pTrackCollection->crates().readCrateSummaryById(
+                            crateId, &crateSummary)) {
+                    qWarning() << "[GROUPEDCRATESFEATURE] Failed to fetch "
+                                  "summary for crate ID:"
+                               << crateId;
+                    continue;
+                }
+                const QString groupPath =
+                        currentPath.left(currentPath.length() - delimiter.length());
+                const int lastDelimiter = groupPath.lastIndexOf(delimiter);
+                const int prefixLength =
+                        lastDelimiter < 0 ? 0 : lastDelimiter + delimiter.length();
+                TreeItem* pChildItem = pParentItem->appendChild(
+                        formatLabel(crateSummary).mid(prefixLength).trimmed(),
+                        crateId.toVariant());
+                pChildItem->setFullPath(crateSummary.getName());
+                updateTreeItemForCrateSummary(pChildItem, crateSummary);
+            }
 
-                        TreeItem* pChildItem = pParentItem->appendChild(
-                                displayCrateName.trimmed(), crateId.toVariant());
-                        pChildItem->setFullPath(currentPath + delimiter + displayCrateName);
-                        updateTreeItemForCrateSummary(pChildItem, crateSummary);
-                        if (sDebug) {
-                            qDebug() << "[GROUPEDCRATESFEATURE] Added single crate to parent:"
-                                     << displayCrateName
-                                     << "Parent:" << pParentItem->getLabel();
-                        }
+            if (groupsFirst) {
+                // Subgroups, then this level's crates, then single-crate
+                // subgroups (which display as crates).
+                appendSubgroups(true);
+                for (const QVariantMap& crateData : std::as_const(directCrates)) {
+                    appendCrateItem(crateData, currentPath, pParentItem);
+                }
+                appendSubgroups(false);
+            } else {
+                // Original order: this level's crates, then subgroups and
+                // single-crate subgroups interleaved in key order.
+                for (const QVariantMap& crateData : std::as_const(directCrates)) {
+                    appendCrateItem(crateData, currentPath, pParentItem);
+                }
+                for (auto it = subgroupedCrates.constBegin();
+                        it != subgroupedCrates.constEnd();
+                        ++it) {
+                    if (it.value().size() > 1) {
+                        auto pNewSubgroup = std::make_unique<TreeItem>(
+                                it.key(), kInvalidCrateId);
+                        TreeItem* pSubgroupItem = pNewSubgroup.get();
+                        pParentItem->insertChild(pParentItem->childCount(),
+                                std::move(pNewSubgroup));
+                        buildTreeStructure(currentPath + it.key() + delimiter,
+                                it.value(),
+                                pSubgroupItem);
+                    } else if (!it.value().isEmpty()) {
+                        appendCrateItem(it.value().first(), currentPath, pParentItem);
                     }
                 }
             }
         };
-        // building rootlevel groups
+        // building rootlevel groups. With groupsFirst, a first pass adds only
+        // the groups and a second pass only the ungrouped crates.
+        // Without groupsFirst only pass 1 runs, adding everything in key order.
+        for (int pass = groupsFirst ? 0 : 1; pass < 2; ++pass) {
         for (auto it = topLevelGroups.constBegin(); it != topLevelGroups.constEnd(); ++it) {
             const QString& groupName = it.key();
             const QList<QVariantMap>& crates = it.value();
+            if (groupsFirst && ((pass == 0) != (crates.size() > 1))) {
+                continue;
+            }
 
             if (crates.size() > 1) {
                 auto pNewGroup = std::make_unique<TreeItem>(groupName, kInvalidCrateId);
@@ -1255,6 +1319,7 @@ QModelIndex GroupedCratesFeature::rebuildChildModel(CrateId selectedCrateId) {
                 }
             }
         }
+        } // pass
     }
     // store open/close state of groups
     for (int row = 0; row < m_pSidebarModel->rowCount(); ++row) {
