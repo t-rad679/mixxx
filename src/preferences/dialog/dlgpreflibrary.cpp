@@ -326,6 +326,10 @@ void DlgPrefLibrary::slotResetToDefaults() {
     checkBox_show_itunes->setChecked(true);
     checkBox_show_traktor->setChecked(true);
     checkBox_show_rekordbox->setChecked(true);
+
+    checkBox_grouped_crates_enable->setChecked(false);
+    checkBox_grouped_crates_replace->setChecked(false);
+    checkBox_grouped_crates_groups_first->setChecked(false);
 }
 
 void DlgPrefLibrary::slotUpdate() {
@@ -426,6 +430,33 @@ void DlgPrefLibrary::slotUpdate() {
         break;
     }
 
+    checkBox_grouped_crates_enable->setChecked(m_pConfig->getValue(
+            ConfigKey("[Library]", "GroupedCratesEnabled"), true));
+    checkBox_grouped_crates_replace->setChecked(m_pConfig->getValue(
+            ConfigKey("[Library]", "GroupedCratesReplace"), true));
+    checkBox_grouped_crates_groups_first->setChecked(m_pConfig->getValue(
+            ConfigKey("[Library]", "GroupedCratesGroupsFirst"), false));
+    int GroupedCratesLength = m_pConfig->getValue<int>(
+            ConfigKey("[Library]", "GroupedCratesLength"));
+
+    if (GroupedCratesLength == 0) {
+        radioButton_grouped_crates_fixed_length->setChecked(true);
+    } else if (GroupedCratesLength == 1) {
+        radioButton_grouped_crates_var_mask->setChecked(true);
+    }
+    spinBox_grouped_crates_fixed_length->setValue(m_pConfig->getValue<int>(
+            ConfigKey("[Library]", "GroupedCratesFixedLength")));
+    spinBox_grouped_crates_fixed_length->setToolTip(
+            tr("Select the number of characters at the beginning of your "
+               "cratenames representing the group"));
+    lineEdit_grouped_crates_var_mask->setText(m_pConfig->getValue(
+            ConfigKey("[Library]", "GroupedCratesVarLengthMask")));
+    lineEdit_grouped_crates_var_mask->setToolTip(
+            tr("Enter the mask you want to use between the groupname(s) and "
+               "the cratename.") +
+            "\n" +
+            tr("Don't use spaces around the delimiter (or around the mask), "
+               "these can break the detection process."));
     bool editMetadataSelectedClick = m_pConfig->getValue(
             kEditMetadataSelectedClickConfigKey,
             kEditMetadataSelectedClickDefault);
@@ -705,6 +736,25 @@ void DlgPrefLibrary::slotApply() {
     m_pConfig->set(
             mixxx::library::prefs::kApplyTrackColorConfigKey,
             ConfigValue(checkbox_track_color->isChecked()));
+
+    m_pConfig->set(ConfigKey("[Library]", "GroupedCratesEnabled"),
+            ConfigValue((int)checkBox_grouped_crates_enable->isChecked()));
+    m_pConfig->set(ConfigKey("[Library]", "GroupedCratesReplace"),
+            ConfigValue((int)checkBox_grouped_crates_replace->isChecked()));
+    m_pConfig->set(ConfigKey("[Library]", "GroupedCratesGroupsFirst"),
+            ConfigValue((int)checkBox_grouped_crates_groups_first->isChecked()));
+
+    if (radioButton_grouped_crates_fixed_length->isChecked()) {
+        m_pConfig->set(ConfigKey("[Library]", "GroupedCratesLength"),
+                ConfigValue(0));
+    } else if (radioButton_grouped_crates_var_mask->isChecked()) {
+        m_pConfig->set(ConfigKey("[Library]", "GroupedCratesLength"),
+                ConfigValue(1));
+    }
+    m_pConfig->set(ConfigKey("[Library]", "GroupedCratesFixedLength"),
+            ConfigValue(spinBox_grouped_crates_fixed_length->value()));
+    m_pConfig->set(ConfigKey("[Library]", "GroupedCratesVarLengthMask"),
+            ConfigValue(lineEdit_grouped_crates_var_mask->text()));
 
     BaseTrackTableModel::setApplyPlayedTrackColor(
             checkbox_played_track_color->isChecked());
